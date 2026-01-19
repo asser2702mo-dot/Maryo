@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <style>
+        body { margin: 0; overflow: hidden; background: #000; touch-action: none; font-family: 'Arial'; -webkit-user-select: none; }
+        canvas { display: block; }
+        .screen { position: absolute; inset: 0; background: rgba(10, 20, 30, 0.98); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 2000; color: white; text-align: center; padding: 20px; }
+        .btn { padding: 15px 25px; font-size: 18px; background: #27ae60; color: white; border: none; border-radius: 12px; margin: 8px; cursor: pointer; width: 260px; box-shadow: 0 4px #1e8449; position: relative; z-index: 2100; }
+        #ui { position: absolute; top: 15px; width: 100%; text-align: center; color: #f1c40f; font-size: 20px; display: none; z-index: 100; pointer-events: none; text-shadow: 2px 2px #000; }
+        .ctrl { position: absolute; bottom: 95px; display: none; z-index: 500; }
+        #jumpBtn { right: 20px; width: 95px; height: 95px; background: rgba(231, 76, 60, 0.9); border-radius: 50%; border: 3px solid #fff; display: flex; align-items: center; justify-content: center; color:white; font-weight:bold; }
+        #joy { left: 20px; width: 120px; height: 120px; background: rgba(255,255,255,0.1); border-radius: 50%; border: 2px solid #fff; position: relative; }
+        #stick { position: absolute; top: 35px; left: 35px; width: 50px; height: 50px; background: #fff; border-radius: 50%; pointer-events: none; }
+    </style>
+</head>
+<body>
+
+    <div id="mainMenu" class="screen">
+        <h1 style="color:#f1c40f; text-shadow: 3px 3px #e67e22;">ASSER MARIO:<br>ULTIMATE EDITION</h1>
+        <div style="margin-bottom:15px; font-size: 18px;">💰 ذهب: <span id="totG">0</span> | 💎 جواهر: <span id="totJ">0</span></div>
+        <button class="btn" onclick="openMenu('levelMenu')">دخول اللعبة 🎮</button>
+        <button class="btn" style="background:#9b59b6" onclick="tradeGold()">تبديل (100💰 ➔ 1💎)</button>
+        <button class="btn" style="background:#e67e22" onclick="openMenu('shopMenu')">متجر الأبطال 🛒</button>
+        <button class="btn" style="background:#3498db" onclick="openMenu('guideMenu')">كتيب التعليمات 📖</button>
+    </div>
+
+    <div id="guideMenu" class="screen" style="display:none">
+        <h2 style="color:#f1c40f">📖 كتيب التعليمات</h2>
+        <div style="direction:rtl; text-align:right; background:rgba(255,255,255,0.1); padding:20px; border-radius:15px; font-size:16px; line-height:1.6; max-width:320px;">
+            👾 <b>الوحوش:</b> نط فوق راسهم عشان تقتلهم، لو لمستهم هتموت.<br>
+            👹 <b>الزعيم:</b> بيظهر كل 5 ليفلات. ضربته بتموتك! اضرب راسه (3 أو 6 أو 9 مرات) عشان تغلبه.<br>
+            🔥 <b>العقبات:</b> الليزر الأحمر والماكينات الزرقاء بتموت بلمسة واحدة.<br>
+            💰 <b>المتجر:</b> جمع دهب وبدله بجواهر عشان تفتح أبطال بلسان وعيون ورجلين!<br>
+        </div>
+        <button class="btn" onclick="openMenu('mainMenu')">فهمت يا بطل!</button>
+    </div>
+
+    <div id="shopMenu" class="screen" style="display:none">
+        <h2>سوق الأبطال</h2>
+        <div id="shopItems" style="overflow-y:auto; max-height:300px; width:100%"></div>
+        <button class="btn" style="background:#e74c3c" onclick="openMenu('mainMenu')">رجوع</button>
+    </div>
+
+    <div id="levelMenu" class="screen" style="display:none">
+        <h2>اختر المرحلة</h2>
+        <div id="lvlGrid" style="display:grid; grid-template-columns: repeat(3, 1fr); gap:10px;"></div>
+        <button class="btn" style="background:#e74c3c; margin-top:20px" onclick="openMenu('mainMenu')">رجوع</button>
+    </div>
+
+    <div id="ui">💰: <span id="curS">0</span> | ❤️: <span id="curL">3</span> | Lvl: <span id="curLV">1</span></div>
+    <canvas id="game"></canvas>
+    <div id="joy" class="ctrl"><div id="stick"></div></div>
+    <div id="jumpBtn" class="ctrl">نط</div>
+
+    <script>
+        const canvas = document.getElementById('game');
+        const ctx = canvas.getContext('2d');
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+
+        let db = { gold: 0, gems: 0, owned: ['red'], active: 'red' };
+        let p = { x: 50, y: 0, w: 35, h: 35, vx: 0, vy: 0, jumps: 0, legP: 0 };
+        let curLvl = 1, score = 0, lives = 3, camX = 0, move = 0, state = "MENU", frame = 0;
+        let platforms = [], boss = null, coins = [], enemies = [], lasers = [], crushers = [];
+
+        const heroData = {
+            'red': { name: 'المتمرد', price: 0, cur: 'gems', color: 'red' },
+            'yellow': { name: 'الذهبي', price: 300, cur: 'gold', color: '#f1c40f' },
+            'blue': { name: 'العملاق', price: 10, cur: 'gems', color: '#3498db' },
+            'black': { name: 'النينجا', price: 20, cur: 'gems', color: '#111' }
+        };
+
+        function openMenu(id) {
+            document.querySelectorAll('.screen').forEach(s => s.style.display='none');
+            if(id !== 'none') document.getElementById(id).style.display='flex';
+            if(id == 'shopMenu') renderShop();
+            if(id == 'levelMenu') renderLvlGrid();
+            if(id == 'mainMenu') { document.getElementById('totG').innerText = db.gold; document.getElementById('totJ').innerText = db.gems; }
+        }
+
+        function renderShop() {
+            const list = document.getElementById('shopItems'); list.innerHTML = '';
+            for(let id in heroData){
+                let h = heroData[id]; let owned = db.owned.includes(id);
+                list.innerHTML += `<div style="background:rgba(255,255,255,0.1); padding:10px; margin:5px; border-radius:10px;">
+                    <b>${h.name}</b><br>
+                    <button class="btn" style="width:180px; background:${owned?'#2ecc71':'#f39c12'}" onclick="handleBuy('${id}')">
+                    ${owned ? (db.active==id?'مفعّل':'تفعيل') : 'شراء بـ ' + h.price + (h.cur=='gold'?'💰':'💎')}
+                    </button></div>`;
+            }
+        }
+
+        function handleBuy(id) {
+            let h = heroData[id];
+            if(db.owned.includes(id)) { db.active = id; renderShop(); }
+            else {
+                let can = (h.cur == 'gold' && db.gold >= h.price) || (h.cur == 'gems' && db.gems >= h.price);
+                if(can) { if(h.cur=='gold') db.gold-=h.price; else db.gems-=h.price; db.owned.push(id); alert("يا غني كل دي فلوس!"); renderShop(); }
+                else alert("امشي يا فقير!");
+            }
+        }
+
+        function tradeGold() {
+            if(db.gold >= 100) { db.gold -= 100; db.gems += 1; alert("يا غني كل دي فلوس!"); openMenu('mainMenu'); }
+            else alert("امشي يا فقير!");
+        }
+
+        function renderLvlGrid() {
+            const grid = document.getElementById('lvlGrid'); grid.innerHTML = '';
+            for(let i=1; i<=15; i++) {
+                let b = document.createElement('button'); b.className='btn'; b.style.width='70px'; b.innerText=i;
+                b.onclick = () => startLvl(i); grid.appendChild(b);
+            }
+        }
+
+        function startLvl(n) {
+            curLvl = n; state = "PLAYING"; score = 0; lives = 3; camX = 0; p.x = 50; p.y = 0; p.vx = 0; p.vy = 0;
+            openMenu('none');
+            document.querySelectorAll('.ctrl').forEach(c => c.style.display='flex');
+            document.getElementById('ui').style.display='block';
+            document.getElementById('curLV').innerText = n;
+            platforms = []; boss = null; coins = []; enemies = []; lasers = []; crushers = [];
+
+            if (n % 5 === 0) {
+                platforms.push({x: 0, y: canvas.height-120, w: 2000, h: 120});
+                let hp = (n/5) * 3;
+                boss = {x: 1200, y: canvas.height-220, w: 100, h: 100, hp: hp, maxHp: hp, s: 3+n/5, color: n==5?'purple':n==10?'orange':'black'};
+                platforms.push({x: 2050, y: canvas.height-300, w: 100, h: 500, goal: true});
+            } else {
+                let curX = 0;
+                for(let i=0; i < 12 + n; i++) {
+                    let w = 200 + Math.random()*250;
+                    let y = canvas.height - (120 + Math.random()*150);
+                    platforms.push({x: curX, y: y, w: w, h: 500});
+                    if(Math.random()>0.4) coins.push({x: curX+50, y: y-60, get: false});
+                    if(i > 0 && Math.random()>0.7) enemies.push({x: curX+80, y: y-40, w: 30, h: 30, d: 1, startX: curX});
+                    if(n>2 && Math.random()>0.5) lasers.push({x: curX+120, y: y-250, w: 10, h: 250});
+                    if(n>4 && Math.random()>0.7) crushers.push({x: curX+20, y: 0, w: 80, h: 100, state:'wait', targetY: y-100});
+                    curX += w + 110 + Math.random()*150;
+                }
+                platforms.push({x: curX, y: canvas.height-350, w: 100, h: 500, goal: true});
+            }
+        }
+
+        const joy = document.getElementById('joy');
+        joy.addEventListener('touchstart', (e) => { e.preventDefault(); handleJ(e); });
+        joy.addEventListener('touchmove', (e) => { e.preventDefault(); handleJ(e); });
+        joy.addEventListener('touchend', () => { move = 0; document.getElementById('stick').style.transform = `translate(0,0)`; });
+        function handleJ(e) {
+            let r = joy.getBoundingClientRect();
+            let dx = e.touches[0].clientX - (r.left + r.width/2);
+            move = dx > 20 ? 1 : dx < -20 ? -1 : 0;
+            document.getElementById('stick').style.transform = `translateX(${move*30}px)`;
+        }
+        document.getElementById('jumpBtn').addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            let jP = db.active == 'blue' ? -22 : -17;
+            if(p.jumps < 2) { p.vy = jP; p.jumps++; }
+        });
+
+        function loop() {
+            if(state === "PLAYING") {
+                frame++;
+                let speed = db.active == 'black' ? 12 : 8;
+                p.vx = move * speed; p.vy += 0.8; p.x += p.vx; p.y += p.vy; camX = p.x - canvas.width/2;
+                if(move !== 0) p.legP += 0.25;
+                if(p.y > canvas.height + 100) die();
+
+                platforms.forEach(plt => {
+                    if (p.x < plt.x + plt.w && p.x + p.w > plt.x && p.y + p.h > plt.y && p.y < plt.y + plt.h) {
+                        if(plt.goal && !boss) { alert("انت جامد كده ازاي"); win(true); }
+                        if (p.vy > 0 && p.y + p.h < plt.y + 35) { p.y = plt.y - p.h; p.vy = 0; p.jumps = 0; }
+                    }
+                });
+
+                enemies.forEach((en, i) => {
+                    en.x += en.d * 2;
+                    let plt = platforms.find(pl => en.x >= pl.x && en.x+en.w <= pl.x+pl.w);
+                    if(!plt || en.x <= plt.x || en.x+en.w >= plt.x+plt.w) en.d *= -1;
+                    if(p.x < en.x+en.w && p.x+p.w > en.x && p.y < en.y+en.h && p.y+p.h > en.y) {
+                        if(p.vy > 0 && p.y+p.h < en.y+20) { enemies.splice(i, 1); p.vy = -12; score += 50; }
+                        else die();
+                    }
+                });
+
+                lasers.forEach(l => { if(frame % 100 < 50 && p.x < l.x+l.w && p.x+p.w > l.x && p.y < l.y+l.h && p.y+p.h > l.y) die(); });
+                crushers.forEach(c => {
+                    if(c.state == 'wait' && Math.abs(p.x - c.x) < 200) c.state = 'drop';
+                    if(c.state == 'drop') { c.y += 15; if(c.y >= c.targetY) c.state = 'rise'; }
+                    if(c.state == 'rise') { c.y -= 2; if(c.y <= 0) c.state = 'wait'; }
+                    if(p.x < c.x+c.w && p.x+p.w > c.x && p.y < c.y+c.h && p.y+p.h > c.y) die();
+                });
+
+                if(boss) {
+                    boss.x += (p.x > boss.x ? 1 : -1) * boss.s;
+                    if(p.x < boss.x+boss.w && p.x+p.w > boss.x && p.y < boss.y+boss.h && p.y+p.h > boss.y) {
+                        if(p.vy > 0 && p.y+p.h < boss.y+35) { boss.hp--; p.vy = -15; if(boss.hp <= 0) boss = null; } 
+                        else { alert("البوس عجنك"); die(); }
+                    }
+                }
+                coins.forEach(c => { if(!c.get && Math.hypot(p.x-c.x, p.y-c.y)<50){ c.get=true; score += (db.active=='yellow'?50:20); } });
+                document.getElementById('curS').innerText = score;
+            }
+            draw(); requestAnimationFrame(loop);
+        }
+
+        function die() { lives--; if(lives <= 0) { alert("ينفع كده ضحكت الناس علينا"); win(false); } else { p.x = 50; p.y = 0; p.vy = 0; } }
+        function win(isWin) { if(isWin) db.gold += score; state="MENU"; openMenu('mainMenu'); document.querySelectorAll('.ctrl').forEach(c => c.style.display='none'); document.getElementById('ui').style.display='none'; }
+
+        function draw() {
+            ctx.fillStyle = "#1a2a3a"; ctx.fillRect(0,0, canvas.width, canvas.height);
+            if(state !== "PLAYING") return;
+            ctx.save(); ctx.translate(-camX, 0);
+            platforms.forEach(plt => { ctx.fillStyle = plt.goal ? 'gold' : '#2ecc71'; ctx.fillRect(plt.x, plt.y, plt.w, plt.h); });
+            coins.forEach(c => { if(!c.get) { ctx.fillStyle = 'gold'; ctx.beginPath(); ctx.arc(c.x, c.y, 10, 0, 7); ctx.fill(); } });
+            enemies.forEach(en => { ctx.fillStyle = 'purple'; ctx.fillRect(en.x, en.y, en.w, en.h); ctx.fillStyle='white'; ctx.fillRect(en.x+5, en.y+5, 5, 5); ctx.fillRect(en.x+20, en.y+5, 5, 5); });
+            lasers.forEach(l => { if(frame % 100 < 50) { ctx.fillStyle = 'red'; ctx.fillRect(l.x, l.y, l.w, l.h); } });
+            crushers.forEach(c => { ctx.fillStyle = '#3498db'; ctx.fillRect(c.x, c.y, c.w, c.h); });
+            if(boss) { ctx.fillStyle = boss.color; ctx.fillRect(boss.x, boss.y, boss.w, boss.h); ctx.fillStyle='red'; ctx.fillRect(boss.x, boss.y-20, (boss.hp/boss.maxHp)*boss.w, 10); }
+            
+            // رسم البطل بالتفاصيل
+            ctx.fillStyle = heroData[db.active].color; ctx.fillRect(p.x, p.y, p.w, p.h);
+            ctx.fillStyle = 'white'; ctx.fillRect(p.x + (move >= 0 ? 20 : 5), p.y + 5, 10, 10);
+            ctx.fillStyle = 'black'; ctx.fillRect(p.x + (move >= 0 ? 25 : 7), p.y + 8, 4, 4);
+            ctx.fillStyle = 'pink'; ctx.fillRect(p.x + (move >= 0 ? 20 : -5), p.y + 20, 15, 5);
+            ctx.fillStyle = 'black'; 
+            ctx.fillRect(p.x + 5, p.y + p.h + Math.sin(p.legP)*6, 8, 8);
+            ctx.fillRect(p.x + 22, p.y + p.h + Math.cos(p.legP)*6, 8, 8);
+            ctx.restore();
+        }
+        loop(); openMenu('mainMenu');
+    </script>
+</body>
+</html>
+
